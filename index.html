@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>NimbusLab - Mini IaaS Console</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; background: #f0f2f5; max-width: 1000px; margin: auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; background: #1e293b; color: white; padding: 15px 20px; border-radius: 8px; margin-bottom: 15px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 15px; }
+    .box { background: white; padding: 15px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.08); }
+    button { padding: 6px 10px; background: #2563eb; color: white; border: none; border-radius: 4px; cursor: pointer; margin-right: 4px; }
+    button.warn { background: #d97706; }
+    button.success { background: #16a34a; }
+    button.danger { background: #dc2626; }
+    select, input { padding: 6px; margin-right: 6px; border: 1px solid #cbd5e1; border-radius: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; }
+    .badge { padding: 3px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+    .RUNNING { background: #dcfce7; color: #166534; }
+    .STOPPED { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Bar & Tenant Isolation Switcher -->
+  <div class="header">
+    <div>
+      <h2 style="margin:0;">NimbusLab IaaS Console</h2>
+      <small>Multi-Tenant Cloud Virtualization & Metering</small>
+    </div>
+    <div>
+      <label>Active Club (Tenant): </label>
+      <select id="tenant-select" onchange="switchTenant()">
+        <option value="ACM-Club">ACM Student Chapter</option>
+        <option value="Robotics-Club">ABES Robotics Club</option>
+        <option value="CSE-Dept">CSE Department</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- 1. Resource Pooling: 3 Physical Hosts -->
+  <h3>1. Physical Server Pool (Resource Pooling)</h3>
+  <div class="grid" id="host-pool"></div>
+
+  <!-- 2. Tenant Quota & VM Provisioning -->
+  <div class="box">
+    <h3>2. Launch Virtual Machine (Tenant Quota: <span id="quota-display"></span>)</h3>
+    <input type="text" id="vm-name" placeholder="VM Name (e.g. App-Server-1)" />
+    <select id="vm-flavor">
+      <option value="small">Small (1 vCPU, 2 GB RAM) - ₹5/min</option>
+      <option value="medium">Medium (2 vCPU, 4 GB RAM) - ₹10/min</option>
+      <option value="large">Large (4 vCPU, 8 GB RAM) - ₹20/min</option>
+    </select>
+    <button onclick="provisionVM()">+ Launch VM</button>
+    <p id="error-msg" style="color: #dc2626; font-weight: bold; margin-top: 8px;"></p>
+  </div>
+
+  <!-- 3. Tenant's Isolated VMs -->
+  <div class="box">
+    <h3>3. My Virtual Machines (<span id="current-tenant-label"></span>)</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>VM Name</th>
+          <th>Specs</th>
+          <th>Host Server</th>
+          <th>Status</th>
+          <th>Lifecycle & Migration Actions</th>
+        </tr>
+      </thead>
+      <tbody id="vm-table"></tbody>
+    </table>
+  </div>
+
+  <!-- 4. Measured Service (Billing) & Event Log -->
+  <div class="box">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3>4. Measured Service Bill & Event Log</h3>
+      <h3 style="color:#16a34a;">Current Bill: ₹<span id="bill-amount">0.00</span></h3>
+    </div>
+    <ul id="event-log" style="max-height: 180px; overflow-y: auto; font-size: 14px;"></ul>
+  </div>
+
+  <script>
+    // ==========================================
+    // SYSTEM PARAMETERS (EDIT HERE FOR VIVA)
+    // ==========================================
+    const CONFIG = {
+      TENANT_QUOTA: { vcpu: 8, ram: 16 },
+      FLAVORS: {
+        small:  { vcpu: 1, ram: 2, ratePerMin: 5 },
+        medium: { vcpu: 2, ram: 4, ratePerMin: 10 },
+        large:  { vcpu: 4, ram: 8, ratePerMin: 20 }
+      },
+      HOSTS: [
+        { id: "Host-Alpha", totalVcpu: 16, totalRam: 32, usedVcpu: 0, usedRam: 0 },
+        { id: "Host-Beta",  totalVcpu: 16, totalRam: 32, usedVcpu: 0, usedRam: 0 },
+        { id: "Host-Gamma", totalVcpu: 8,  totalRam: 16, usedVcpu: 0, usedRam: 0 }
+      ]
+    };
+
+    let currentTenant = "ACM-Club";
+    let vms = [];
+    let logs = [];
+
+    // Update billing every 2 seconds so you can see measured service live
+    setInterval(renderBilling, 2000);
+
+    function switchTenant() {
+      currentTenant = document.getElementById("tenant-select").value;
+      document.getElementById("error-msg").innerText = "";
+      renderAll();
+    }
+
+    function addLog(tenant, action, details) {
+      logs.unshift({
+        time: new Date().toLocaleTimeString(),
+        tenant,
+        action,
+        details
+      });
+    }
+
+    function getTenantUsage(tenant) {
+      return vms
+        .filter(v => v.tenant === tenant && v.status === "RUNNING")
+        .reduce((acc, v) => ({ vcpu: acc.vcpu + v.vcpu, ram: acc.ram + v.ram }), { vcpu: 0, ram: 0 });
+    }
+
+    function provisionVM(customName = null, customFlavor = null) {
+      const name = customName || document.getElementById("vm-name").value.trim() || `VM-${vms.length + 1}`;
+      const flavorKey = customFlavor || document.getElementById("vm-flavor").value;
+      const spec = CONFIG.FLAVORS[flavorKey];
+      const errBox = document.getElementById("error-msg");
+      errBox.innerText = "";
+
+      // 1. Check Tenant Quota
+      const usage = getTenantUsage(currentTenant);
+      if (usage.vcpu + spec.vcpu > CONFIG.TENANT_QUOTA.vcpu || usage.ram + spec.ram > CONFIG.TENANT_QUOTA.ram) {
+        errBox.innerText = `Quota Exceeded! Used: ${usage.vcpu}/${CONFIG.TENANT_QUOTA.vcpu} vCPU, ${usage.ram}/${CONFIG.TENANT_QUOTA.ram} GB RAM.`;
+        return;
+      }
+
+      // 2. Find a Host with enough free capacity (First-Fit Placement)
+      const host = CONFIG.HOSTS.find(h => (h.totalVcpu - h.usedVcpu) >= spec.vcpu && (h.totalRam - h.usedRam) >= spec.ram);
+      if (!host) {
+        errBox.innerText = "Cluster Full! No physical server has enough free vCPU/RAM.";
+        return;
+      }
+
+      // 3. Allocate Resources & Create VM
+      host.usedVcpu += spec.vcpu;
+      host.usedRam += spec.ram;
+
+      const newVM = {
+        id: Date.now() + Math.random(),
+        tenant: currentTenant,
+        name,
+        flavor: flavorKey,
+        vcpu: spec.vcpu,
+        ram: spec.ram,
+        ratePerMin: spec.ratePerMin,
+        hostId: host.id,
+        status: "RUNNING",
+        lastStarted: Date.now(),
+        accumulatedMs: 0
+      };
+
+      vms.push(newVM);
+      addLog(currentTenant, "CREATE", `Launched "${name}" (${spec.vcpu} vCPU, ${spec.ram}GB) on ${host.id}`);
+      document.getElementById("vm-name").value = "";
+      renderAll();
+    }
+
+    function toggleState(id) {
+      const vm = vms.find(v => v.id === id);
+      const host = CONFIG.HOSTS.find(h => h.id === vm.hostId);
+      const errBox = document.getElementById("error-msg");
+      errBox.innerText = "";
+
+      if (vm.status === "RUNNING") {
+        // Stop VM & free compute resources
+        vm.accumulatedMs += Date.now() - vm.lastStarted;
+        vm.status = "STOPPED";
+        host.usedVcpu -= vm.vcpu;
+        host.usedRam -= vm.ram;
+        addLog(currentTenant, "STOP", `Stopped "${vm.name}" on ${host.id} (freed ${vm.vcpu} vCPU)`);
+      } else {
+        // Start VM if host & quota have space
+        const usage = getTenantUsage(currentTenant);
+        if (usage.vcpu + vm.vcpu > CONFIG.TENANT_QUOTA.vcpu || (host.totalVcpu - host.usedVcpu) < vm.vcpu) {
+          errBox.innerText = "Cannot start VM: Quota or Host capacity exceeded.";
+          return;
+        }
+        vm.status = "RUNNING";
+        vm.lastStarted = Date.now();
+        host.usedVcpu += vm.vcpu;
+        host.usedRam += vm.ram;
+        addLog(currentTenant, "START", `Started "${vm.name}" on ${host.id}`);
+      }
+      renderAll();
+    }
+
+    function migrateVM(id, targetHostId) {
+      if (!targetHostId) return;
+      const vm = vms.find(v => v.id === id);
+      const oldHost = CONFIG.HOSTS.find(h => h.id === vm.hostId);
+      const newHost = CONFIG.HOSTS.find(h => h.id === targetHostId);
+      const errBox = document.getElementById("error-msg");
+      errBox.innerText = "";
+
+      if (vm.status === "RUNNING") {
+        if ((newHost.totalVcpu - newHost.usedVcpu) < vm.vcpu || (newHost.totalRam - newHost.usedRam) < vm.ram) {
+          errBox.innerText = `Migration Failed: ${newHost.id} does not have enough free capacity.`;
+          renderAll();
+          return;
+        }
+        oldHost.usedVcpu -= vm.vcpu;
+        oldHost.usedRam -= vm.ram;
+        newHost.usedVcpu += vm.vcpu;
+        newHost.usedRam += vm.ram;
+      }
+
+      vm.hostId = newHost.id;
+      addLog(currentTenant, "MIGRATE", `Migrated "${vm.name}" from ${oldHost.id} -> ${newHost.id}`);
+      renderAll();
+    }
+
+    function simulateSpike(id) {
+      const vm = vms.find(v => v.id === id);
+      addLog(currentTenant, "AUTO-SCALE", `CPU Spike (92%) detected on "${vm.name}"! Auto-provisioning replica...`);
+      provisionVM(`${vm.name}-replica`, vm.flavor);
+    }
+
+    function terminateVM(id) {
+      const index = vms.findIndex(v => v.id === id);
+      const vm = vms[index];
+      if (vm.status === "RUNNING") {
+        vm.accumulatedMs += Date.now() - vm.lastStarted;
+        const host = CONFIG.HOSTS.find(h => h.id === vm.hostId);
+        host.usedVcpu -= vm.vcpu;
+        host.usedRam -= vm.ram;
+      }
+      vm.status = "TERMINATED";
+      addLog(currentTenant, "TERMINATE", `Terminated "${vm.name}"`);
+      renderAll();
+    }
+
+    function renderBilling() {
+      let totalCost = 0;
+      vms.filter(v => v.tenant === currentTenant).forEach(vm => {
+        let activeMs = vm.accumulatedMs;
+        if (vm.status === "RUNNING") activeMs += (Date.now() - vm.lastStarted);
+        const minutes = activeMs / 60000;
+        totalCost += minutes * vm.ratePerMin;
+      });
