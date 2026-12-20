@@ -21,11 +21,10 @@
 </head>
 <body>
 
-  <!-- Top Bar & Tenant Isolation Switcher -->
   <div class="header">
     <div>
       <h2 style="margin:0;">NimbusLab IaaS Console</h2>
-      <small>Multi-Tenant Cloud Virtualization & Metering</small>
+      <small>Multi-Tenant Cloud Virtualization & Metering (Stateless Cloud Build)</small>
     </div>
     <div>
       <label>Active Club (Tenant): </label>
@@ -37,11 +36,9 @@
     </div>
   </div>
 
-  <!-- 1. Resource Pooling: 3 Physical Hosts -->
   <h3>1. Physical Server Pool (Resource Pooling)</h3>
-  <div class="grid" id="host-pool"></div>
+  <div class="grid" id="host-pool">Loading cluster from cloud...</div>
 
-  <!-- 2. Tenant Quota & VM Provisioning -->
   <div class="box">
     <h3>2. Launch Virtual Machine (Tenant Quota: <span id="quota-display"></span>)</h3>
     <input type="text" id="vm-name" placeholder="VM Name (e.g. App-Server-1)" />
@@ -54,7 +51,6 @@
     <p id="error-msg" style="color: #dc2626; font-weight: bold; margin-top: 8px;"></p>
   </div>
 
-  <!-- 3. Tenant's Isolated VMs -->
   <div class="box">
     <h3>3. My Virtual Machines (<span id="current-tenant-label"></span>)</h3>
     <table>
@@ -71,7 +67,6 @@
     </table>
   </div>
 
-  <!-- 4. Measured Service (Billing) & Event Log -->
   <div class="box">
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <h3>4. Measured Service Bill & Event Log</h3>
@@ -81,29 +76,22 @@
   </div>
 
   <script>
-    // ==========================================
-    // SYSTEM PARAMETERS (EDIT HERE FOR VIVA)
-    // ==========================================
-    const CONFIG = {
-      TENANT_QUOTA: { vcpu: 8, ram: 16 },
-      FLAVORS: {
-        small:  { vcpu: 1, ram: 2, ratePerMin: 5 },
-        medium: { vcpu: 2, ram: 4, ratePerMin: 10 },
-        large:  { vcpu: 4, ram: 8, ratePerMin: 20 }
-      },
-      HOSTS: [
-        { id: "Host-Alpha", totalVcpu: 16, totalRam: 32, usedVcpu: 0, usedRam: 0 },
-        { id: "Host-Beta",  totalVcpu: 16, totalRam: 32, usedVcpu: 0, usedRam: 0 },
-        { id: "Host-Gamma", totalVcpu: 8,  totalRam: 16, usedVcpu: 0, usedRam: 0 }
-      ]
-    };
+    const API_URL = "https://nimbuslab-backend.onrender.com";
 
     let currentTenant = "ACM-Club";
-    let vms = [];
-    let logs = [];
+    let state = { config: { TENANT_QUOTA: { vcpu: 8, ram: 16 } }, hosts: [], vms: [], logs: [] };
 
-    // Update billing every 2 seconds so you can see measured service live
     setInterval(renderBilling, 2000);
+
+    async function loadState() {
+      try {
+        const res = await fetch(`${API_URL}/api/state`);
+        state = await res.json();
+        renderAll();
+      } catch (e) {
+        document.getElementById("error-msg").innerText = "Waking up cloud backend... please wait 15 seconds and refresh.";
+      }
+    }
 
     function switchTenant() {
       currentTenant = document.getElementById("tenant-select").value;
@@ -111,145 +99,121 @@
       renderAll();
     }
 
-    function addLog(tenant, action, details) {
-      logs.unshift({
-        time: new Date().toLocaleTimeString(),
-        tenant,
-        action,
-        details
+    async function provisionVM(customName = null, customFlavor = null) {
+      const name = customName || document.getElementById("vm-name").value.trim();
+      const flavor = customFlavor || document.getElementById("vm-flavor").value;
+      document.getElementById("error-msg").innerText = "";
+
+      const res = await fetch(`${API_URL}/api/vms`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenant: currentTenant, name, flavor })
       });
-    }
-
-    function getTenantUsage(tenant) {
-      return vms
-        .filter(v => v.tenant === tenant && v.status === "RUNNING")
-        .reduce((acc, v) => ({ vcpu: acc.vcpu + v.vcpu, ram: acc.ram + v.ram }), { vcpu: 0, ram: 0 });
-    }
-
-    function provisionVM(customName = null, customFlavor = null) {
-      const name = customName || document.getElementById("vm-name").value.trim() || `VM-${vms.length + 1}`;
-      const flavorKey = customFlavor || document.getElementById("vm-flavor").value;
-      const spec = CONFIG.FLAVORS[flavorKey];
-      const errBox = document.getElementById("error-msg");
-      errBox.innerText = "";
-
-      // 1. Check Tenant Quota
-      const usage = getTenantUsage(currentTenant);
-      if (usage.vcpu + spec.vcpu > CONFIG.TENANT_QUOTA.vcpu || usage.ram + spec.ram > CONFIG.TENANT_QUOTA.ram) {
-        errBox.innerText = `Quota Exceeded! Used: ${usage.vcpu}/${CONFIG.TENANT_QUOTA.vcpu} vCPU, ${usage.ram}/${CONFIG.TENANT_QUOTA.ram} GB RAM.`;
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("error-msg").innerText = data.error;
         return;
       }
-
-      // 2. Find a Host with enough free capacity (First-Fit Placement)
-      const host = CONFIG.HOSTS.find(h => (h.totalVcpu - h.usedVcpu) >= spec.vcpu && (h.totalRam - h.usedRam) >= spec.ram);
-      if (!host) {
-        errBox.innerText = "Cluster Full! No physical server has enough free vCPU/RAM.";
-        return;
-      }
-
-      // 3. Allocate Resources & Create VM
-      host.usedVcpu += spec.vcpu;
-      host.usedRam += spec.ram;
-
-      const newVM = {
-        id: Date.now() + Math.random(),
-        tenant: currentTenant,
-        name,
-        flavor: flavorKey,
-        vcpu: spec.vcpu,
-        ram: spec.ram,
-        ratePerMin: spec.ratePerMin,
-        hostId: host.id,
-        status: "RUNNING",
-        lastStarted: Date.now(),
-        accumulatedMs: 0
-      };
-
-      vms.push(newVM);
-      addLog(currentTenant, "CREATE", `Launched "${name}" (${spec.vcpu} vCPU, ${spec.ram}GB) on ${host.id}`);
       document.getElementById("vm-name").value = "";
-      renderAll();
+      await loadState();
     }
 
-    function toggleState(id) {
-      const vm = vms.find(v => v.id === id);
-      const host = CONFIG.HOSTS.find(h => h.id === vm.hostId);
-      const errBox = document.getElementById("error-msg");
-      errBox.innerText = "";
-
-      if (vm.status === "RUNNING") {
-        // Stop VM & free compute resources
-        vm.accumulatedMs += Date.now() - vm.lastStarted;
-        vm.status = "STOPPED";
-        host.usedVcpu -= vm.vcpu;
-        host.usedRam -= vm.ram;
-        addLog(currentTenant, "STOP", `Stopped "${vm.name}" on ${host.id} (freed ${vm.vcpu} vCPU)`);
-      } else {
-        // Start VM if host & quota have space
-        const usage = getTenantUsage(currentTenant);
-        if (usage.vcpu + vm.vcpu > CONFIG.TENANT_QUOTA.vcpu || (host.totalVcpu - host.usedVcpu) < vm.vcpu) {
-          errBox.innerText = "Cannot start VM: Quota or Host capacity exceeded.";
-          return;
-        }
-        vm.status = "RUNNING";
-        vm.lastStarted = Date.now();
-        host.usedVcpu += vm.vcpu;
-        host.usedRam += vm.ram;
-        addLog(currentTenant, "START", `Started "${vm.name}" on ${host.id}`);
-      }
-      renderAll();
+    async function toggleState(id, currentStatus) {
+      const action = currentStatus === "RUNNING" ? "STOP" : "START";
+      const res = await fetch(`${API_URL}/api/vms/${id}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json();
+      if (!res.ok) document.getElementById("error-msg").innerText = data.error;
+      await loadState();
     }
 
-    function migrateVM(id, targetHostId) {
+    async function terminateVM(id) {
+      await fetch(`${API_URL}/api/vms/${id}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "TERMINATE" })
+      });
+      await loadState();
+    }
+
+    async function migrateVM(id, targetHostId) {
       if (!targetHostId) return;
-      const vm = vms.find(v => v.id === id);
-      const oldHost = CONFIG.HOSTS.find(h => h.id === vm.hostId);
-      const newHost = CONFIG.HOSTS.find(h => h.id === targetHostId);
-      const errBox = document.getElementById("error-msg");
-      errBox.innerText = "";
-
-      if (vm.status === "RUNNING") {
-        if ((newHost.totalVcpu - newHost.usedVcpu) < vm.vcpu || (newHost.totalRam - newHost.usedRam) < vm.ram) {
-          errBox.innerText = `Migration Failed: ${newHost.id} does not have enough free capacity.`;
-          renderAll();
-          return;
-        }
-        oldHost.usedVcpu -= vm.vcpu;
-        oldHost.usedRam -= vm.ram;
-        newHost.usedVcpu += vm.vcpu;
-        newHost.usedRam += vm.ram;
-      }
-
-      vm.hostId = newHost.id;
-      addLog(currentTenant, "MIGRATE", `Migrated "${vm.name}" from ${oldHost.id} -> ${newHost.id}`);
-      renderAll();
+      const res = await fetch(`${API_URL}/api/vms/${id}/migrate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetHostId })
+      });
+      const data = await res.json();
+      if (!res.ok) document.getElementById("error-msg").innerText = data.error;
+      await loadState();
     }
 
-    function simulateSpike(id) {
-      const vm = vms.find(v => v.id === id);
-      addLog(currentTenant, "AUTO-SCALE", `CPU Spike (92%) detected on "${vm.name}"! Auto-provisioning replica...`);
-      provisionVM(`${vm.name}-replica`, vm.flavor);
-    }
-
-    function terminateVM(id) {
-      const index = vms.findIndex(v => v.id === id);
-      const vm = vms[index];
-      if (vm.status === "RUNNING") {
-        vm.accumulatedMs += Date.now() - vm.lastStarted;
-        const host = CONFIG.HOSTS.find(h => h.id === vm.hostId);
-        host.usedVcpu -= vm.vcpu;
-        host.usedRam -= vm.ram;
-      }
-      vm.status = "TERMINATED";
-      addLog(currentTenant, "TERMINATE", `Terminated "${vm.name}"`);
-      renderAll();
+    async function simulateSpike(name, flavor) {
+      await provisionVM(`${name}-replica`, flavor);
     }
 
     function renderBilling() {
       let totalCost = 0;
-      vms.filter(v => v.tenant === currentTenant).forEach(vm => {
-        let activeMs = vm.accumulatedMs;
-        if (vm.status === "RUNNING") activeMs += (Date.now() - vm.lastStarted);
+      state.vms.filter(v => v.tenant === currentTenant).forEach(vm => {
+        let activeMs = Number(vm.accumulated_ms);
+        if (vm.status === "RUNNING") activeMs += (Date.now() - Number(vm.last_started));
         const minutes = activeMs / 60000;
-        totalCost += minutes * vm.ratePerMin;
+        totalCost += minutes * vm.rate_per_min;
       });
+      document.getElementById("bill-amount").innerText = totalCost.toFixed(2);
+    }
+
+    function renderAll() {
+      document.getElementById("current-tenant-label").innerText = currentTenant;
+      const tenantActive = state.vms.filter(v => v.tenant === currentTenant && v.status === "RUNNING");
+      const usedVcpu = tenantActive.reduce((s, v) => s + v.vcpu, 0);
+      const usedRam = tenantActive.reduce((s, v) => s + v.ram, 0);
+      document.getElementById("quota-display").innerText = `${usedVcpu}/${state.config.TENANT_QUOTA.vcpu} vCPU, ${usedRam}/${state.config.TENANT_QUOTA.ram} GB RAM`;
+
+      document.getElementById("host-pool").innerHTML = state.hosts.map(h => `
+        <div class="box" style="margin:0;">
+          <strong>${h.id}</strong><br/>
+          vCPU: ${h.used_vcpu} / ${h.total_vcpu} used<br/>
+          RAM: ${h.used_ram} / ${h.total_ram} GB used
+        </div>
+      `).join("");
+
+      const tenantVMs = state.vms.filter(v => v.tenant === currentTenant && v.status !== "TERMINATED");
+      document.getElementById("vm-table").innerHTML = tenantVMs.map(vm => {
+        const otherHosts = state.hosts.filter(h => h.id !== vm.host_id)
+          .map(h => `<option value="${h.id}">${h.id}</option>`).join("");
+        return `
+          <tr>
+            <td><strong>${vm.name}</strong></td>
+            <td>${vm.vcpu} vCPU, ${vm.ram} GB</td>
+            <td>${vm.host_id}</td>
+            <td><span class="badge ${vm.status}">${vm.status}</span></td>
+            <td>
+              <button class="${vm.status === 'RUNNING' ? 'warn' : 'success'}" onclick="toggleState(${vm.id}, '${vm.status}')">
+                ${vm.status === 'RUNNING' ? 'Stop' : 'Start'}
+              </button>
+              <select onchange="migrateVM(${vm.id}, this.value)">
+                <option value="">Migrate to...</option>
+                ${otherHosts}
+              </select>
+              ${vm.status === 'RUNNING' ? `<button onclick="simulateSpike('${vm.name}', '${vm.flavor}')">Simulate CPU Spike</button>` : ''}
+              <button class="danger" onclick="terminateVM(${vm.id})">Terminate</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      document.getElementById("event-log").innerHTML = state.logs
+        .filter(l => l.tenant === currentTenant)
+        .map(l => `<li><strong>[${l.time}] [${l.action}]</strong> ${l.details}</li>`).join("");
+
+      renderBilling();
+    }
+
+    loadState();
+  </script>
+</body>
+</html>
