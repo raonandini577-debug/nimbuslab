@@ -102,10 +102,16 @@ app.post('/api/vms', async (req, res) => {
     rate_per_min: spec.ratePerMin, host_id: host.id, status: 'RUNNING',
     last_started: Date.now(), accumulated_ms: 0
   }]);
-  await supabase.from('logs').insert([{
-    time: new Date().toLocaleTimeString(), tenant, action: 'CREATE',
-    details: `Launched "${vmName}" (${spec.vcpu} vCPU, ${spec.ram}GB) on ${host.id}`
-  }]);
+ const { error: logError } = await supabase.from('logs').insert([{
+  time: new Date().toLocaleTimeString(),
+  tenant,
+  action: 'CREATE',
+  details: `Launched "${vmName}" (${spec.vcpu} vCPU, ${spec.ram}GB) on ${host.id}`
+}]);
+
+if (logError) {
+  console.error('Event log insertion failed:', logError.message);
+}
 
   res.json({ ok: true });
 });
