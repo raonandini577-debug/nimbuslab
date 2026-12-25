@@ -39,12 +39,41 @@ app.get('/health', (req, res) => {
 });
 
 // GET FULL CLUSTER & TENANT STATE
+
 app.get('/api/state', async (req, res) => {
-  const { data: hosts } = await supabase.from('hosts').select('*').order('id');
-  const { data: vms } = await supabase.from('vms').select('*').order('id', { ascending: false });
-  const { data: logs } = await supabase.from('logs').select('*').order('id', { ascending: false }).limit(50);
-  res.json({ config: CONFIG, hosts: hosts || [], vms: vms || [], logs: logs || [] });
+  const { data: hosts, error: hostsError } =
+    await supabase.from('hosts').select('*').order('id');
+
+  if (hostsError) {
+    return res.status(500).json({
+      error: "Hosts query failed",
+      details: hostsError.message
+    });
+  }
+
+  const { data: vms, error: vmsError } =
+    await supabase.from('vms').select('*').order('id', { ascending: false });
+
+  if (vmsError) {
+    return res.status(500).json({
+      error: "VM query failed",
+      details: vmsError.message
+    });
+  }
+
+  const { data: logs, error: logsError } =
+    await supabase.from('logs').select('*').order('id', { ascending: false }).limit(50);
+
+  if (logsError) {
+    return res.status(500).json({
+      error: "Logs query failed",
+      details: logsError.message
+    });
+  }
+
+  res.json({ config: CONFIG, hosts, vms, logs });
 });
+
 
 // LAUNCH VM
 app.post('/api/vms', async (req, res) => {
