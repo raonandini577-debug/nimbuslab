@@ -111,8 +111,9 @@
       const name = customName || document.getElementById("vm-name").value.trim();
       const flavor = customFlavor || document.getElementById("vm-flavor").value;
       document.getElementById("error-msg").innerText = "";
-
+      console.log("Selected OS:", document.getElementById("vm-os").value);
       const res = await fetch(`${API_URL}/api/vms`, {
+        
         method: "POST",
         headers: { "Content-Type": "application/json" },
        body: JSON.stringify({
