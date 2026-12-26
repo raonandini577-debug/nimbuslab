@@ -197,8 +197,9 @@ document.getElementById("host-pool").innerHTML = state.hosts
   .map(h => `<option value="${h.id}">${h.id}</option>`).join("");
         return `
           <tr>
-            <td><strong>${vm.name}</strong></td>
-            <td>${vm.vcpu} vCPU, ${vm.ram} GB</td>
+<td><strong>${vm.name}</strong></td>
+<td>${vm.os || "Not specified"}</td>
+<td>${vm.vcpu} vCPU, ${vm.ram} GB</td>
             <td>${vm.host_id}</td>
             <td><span class="badge ${vm.status}">${vm.status}</span></td>
             <td>
