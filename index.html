@@ -173,13 +173,17 @@
       const usedRam = tenantActive.reduce((s, v) => s + v.ram, 0);
       document.getElementById("quota-display").innerText = `${usedVcpu}/${state.config.TENANT_QUOTA.vcpu} vCPU, ${usedRam}/${state.config.TENANT_QUOTA.ram} GB RAM`;
 
-      document.getElementById("host-pool").innerHTML = state.hosts.map(h => `
-        <div class="box" style="margin:0;">
-          <strong>${h.id}</strong><br/>
-          vCPU: ${h.used_vcpu} / ${h.total_vcpu} used<br/>
-          RAM: ${h.used_ram} / ${h.total_ram} GB used
-        </div>
-      `).join("");
+      const requiredHosts = ["Host-1", "Host-2", "Host-3", "Host-Alpha"];
+
+document.getElementById("host-pool").innerHTML = state.hosts
+  .filter(h => requiredHosts.includes(h.id))
+  .map(h => `
+    <div class="box" style="margin:0;">
+      <strong>${h.id}</strong><br/>
+      vCPU: ${h.used_vcpu} / ${h.total_vcpu} used<br/>
+      RAM: ${h.used_ram} / ${h.total_ram} GB used
+    </div>
+  `).join("");
 
       const tenantVMs = state.vms.filter(v => v.tenant === currentTenant && v.status !== "TERMINATED");
       document.getElementById("vm-table").innerHTML = tenantVMs.map(vm => {
