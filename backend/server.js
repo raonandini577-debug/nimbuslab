@@ -77,8 +77,8 @@ app.get('/api/state', async (req, res) => {
 
 // LAUNCH VM
 app.post('/api/vms', async (req, res) => {
-  const { tenant, name, flavor } = req.body;
-  const spec = CONFIG.FLAVORS[flavor];
+ const { tenant, name, flavor, os } = req.body;
+const spec = CONFIG.FLAVORS[flavor];
   if (!spec) return res.status(400).json({ error: "Invalid flavor" });
 
   const { data: activeVms } = await supabase.from('vms').select('*').eq('tenant', tenant).eq('status', 'RUNNING');
@@ -94,14 +94,27 @@ app.post('/api/vms', async (req, res) => {
   if (!host) return res.status(400).json({ error: "Cluster Full! No host has enough capacity." });
 
   const id = Date.now();
-  const vmName = name || `VM-${id.toString().slice(-4)}`;
+const vmName = name || `VM-${id.toString().slice(-4)}`;
 
-  await supabase.from('hosts').update({ used_vcpu: host.used_vcpu + spec.vcpu, used_ram: host.used_ram + spec.ram }).eq('id', host.id);
-  await supabase.from('vms').insert([{
-    id, tenant, name: vmName, flavor, vcpu: spec.vcpu, ram: spec.ram,
-    rate_per_min: spec.ratePerMin, host_id: host.id, status: 'RUNNING',
-    last_started: Date.now(), accumulated_ms: 0
-  }]);
+await supabase.from('hosts').update({
+  used_vcpu: host.used_vcpu + spec.vcpu,
+  used_ram: host.used_ram + spec.ram
+}).eq('id', host.id);
+
+await supabase.from('vms').insert([{
+  id,
+  tenant,
+  name: vmName,
+  flavor,
+  os,
+  vcpu: spec.vcpu,
+  ram: spec.ram,
+  rate_per_min: spec.ratePerMin,
+  host_id: host.id,
+  status: 'RUNNING',
+  last_started: Date.now(),
+  accumulated_ms: 0
+}]);
  const { error: logError } = await supabase.from('logs').insert([{
   time: new Date().toLocaleTimeString(),
   tenant,
