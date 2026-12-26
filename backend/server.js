@@ -78,6 +78,7 @@ app.get('/api/state', async (req, res) => {
 // LAUNCH VM
 app.post('/api/vms', async (req, res) => {
  const { tenant, name, flavor, os } = req.body;
+  console.log("Received OS:", os);
 const spec = CONFIG.FLAVORS[flavor];
   if (!spec) return res.status(400).json({ error: "Invalid flavor" });
 
