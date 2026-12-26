@@ -187,8 +187,9 @@ document.getElementById("host-pool").innerHTML = state.hosts
 
       const tenantVMs = state.vms.filter(v => v.tenant === currentTenant && v.status !== "TERMINATED");
       document.getElementById("vm-table").innerHTML = tenantVMs.map(vm => {
-        const otherHosts = state.hosts.filter(h => h.id !== vm.host_id)
-          .map(h => `<option value="${h.id}">${h.id}</option>`).join("");
+        const otherHosts = state.hosts
+  .filter(h => requiredHosts.includes(h.id) && h.id !== vm.host_id)
+  .map(h => `<option value="${h.id}">${h.id}</option>`).join("");
         return `
           <tr>
             <td><strong>${vm.name}</strong></td>
