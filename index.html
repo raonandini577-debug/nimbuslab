@@ -115,7 +115,12 @@
       const res = await fetch(`${API_URL}/api/vms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenant: currentTenant, name, flavor })
+       body: JSON.stringify({
+  tenant: currentTenant,
+  name,
+  flavor,
+  os: document.getElementById("vm-os").value
+})
       });
       const data = await res.json();
       if (!res.ok) {
