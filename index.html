@@ -47,25 +47,30 @@
       <option value="medium">Medium (2 vCPU, 4 GB RAM) - ₹10/min</option>
       <option value="large">Large (4 vCPU, 8 GB RAM) - ₹20/min</option>
     </select>
-    <button onclick="provisionVM()">+ Launch VM</button>
-    <p id="error-msg" style="color: #dc2626; font-weight: bold; margin-top: 8px;"></p>
-  </div>
+    <select id="vm-os">
+  <option value="Ubuntu">Ubuntu</option>
+  <option value="Windows Server">Windows Server</option>
+  <option value="CentOS">CentOS</option>
+  <option value="Debian">Debian</option>
+    </select>
 
-  <div class="box">
-    <h3>3. My Virtual Machines (<span id="current-tenant-label"></span>)</h3>
-    <table>
-      <thead>
-        <tr>
-          <th>VM Name</th>
-          <th>Specs</th>
-          <th>Host Server</th>
-          <th>Status</th>
-          <th>Lifecycle & Migration Actions</th>
-        </tr>
-      </thead>
-      <tbody id="vm-table"></tbody>
-    </table>
-  </div>
+ <div class="box">
+  <h3>3. My Virtual Machines (<span id="current-tenant-label"></span>)</h3>
+
+  <table>
+    <thead>
+      <tr>
+        <th>VM Name</th>
+        <th>Operating System</th>
+        <th>Specs</th>
+        <th>Host Server</th>
+        <th>Status</th>
+        <th>Lifecycle & Migration Actions</th>
+      </tr>
+    </thead>
+    <tbody id="vm-table"></tbody>
+  </table>
+</div>
 
   <div class="box">
     <div style="display:flex; justify-content:space-between; align-items:center;">
